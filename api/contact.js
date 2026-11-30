@@ -2,6 +2,7 @@ import { createElement as h } from 'react'
 import AutoReplyEmail from '../emails/templates/AutoReplyEmail.js'
 import ContactFormEmail from '../emails/templates/ContactFormEmail.js'
 import { pacificTimestamp, sendAutoReply, sendNotification } from '../emails/send.js'
+import { passedTurnstile, TURNSTILE_FAILED } from './_turnstile.js'
 
 const str = (v, max = 2000) => String(v ?? '').trim().slice(0, max)
 
@@ -24,6 +25,11 @@ export default async function handler(req, res) {
     console.warn('[honeypot] contact submission dropped:',
       JSON.stringify({ name, email, phone, subject }))
     return res.status(200).json({ success: true })
+  }
+
+  // Cloudflare's "Verify you are human" check (turnstile.js on the page)
+  if (!(await passedTurnstile(req))) {
+    return res.status(403).json({ error: TURNSTILE_FAILED })
   }
 
   if (!name || !email || !message) {

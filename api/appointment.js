@@ -2,6 +2,7 @@ import { createElement as h } from 'react'
 import AppointmentRequestEmail from '../emails/templates/AppointmentRequestEmail.js'
 import AutoReplyEmail from '../emails/templates/AutoReplyEmail.js'
 import { pacificTimestamp, sendAutoReply, sendNotification } from '../emails/send.js'
+import { passedTurnstile, TURNSTILE_FAILED } from './_turnstile.js'
 
 const str = (v, max = 2000) => String(v ?? '').trim().slice(0, max)
 
@@ -37,6 +38,11 @@ export default async function handler(req, res) {
     console.warn('[honeypot] appointment request dropped:',
       JSON.stringify({ firstName, lastName, email, phone }))
     return res.status(200).json({ success: true })
+  }
+
+  // Cloudflare's "Verify you are human" check (turnstile.js on the page)
+  if (!(await passedTurnstile(req))) {
+    return res.status(403).json({ error: TURNSTILE_FAILED })
   }
 
   if (!firstName || !lastName || !email || !phone) {

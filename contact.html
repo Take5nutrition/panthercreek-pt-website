@@ -818,7 +818,8 @@ form.addEventListener('submit',async e=>{
         phone:document.getElementById('phone').value.trim(),
         subject:document.getElementById('subject').value,
         message,
-        website:document.getElementById('hp-website-msg').value
+        website:document.getElementById('hp-website-msg').value,
+        'cf-turnstile-response':(form.querySelector('[name="cf-turnstile-response"]')||{}).value||''
       })
     });
     const data=await res.json();
@@ -837,5 +838,6 @@ form.addEventListener('submit',async e=>{
 const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.12});
 document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
 </script>
+<script src="/turnstile.js" defer></script>
 </body>
 </html>
