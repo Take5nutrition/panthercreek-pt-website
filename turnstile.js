@@ -56,10 +56,13 @@
     var btn = form.querySelector('button[type="submit"]');
     var anchor = btn;
     while (anchor && anchor.parentNode !== form) anchor = anchor.parentNode;
-    var box = document.createElement('div');
-    box.className = 'cf-human';
+    var box = form.querySelector('.cf-human');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'cf-human';
+      form.insertBefore(box, anchor || null);
+    }
     box.style.cssText = 'min-height:65px';
-    form.insertBefore(box, anchor || null);
     widgets[form.id] = api.render(box, {
       sitekey: key,
       action: FORMS[form.id],
@@ -86,16 +89,61 @@
     setTimeout(function () { try { api.reset(id); } catch (err) { /* already gone */ } }, 0);
   }, true);
 
-  function start() {
-    var forms = Object.keys(FORMS).map(function (id) { return document.getElementById(id); }).filter(Boolean);
-    if (!forms.length) return;
-    siteKey().then(function (key) {
+  // Cloudflare's check is ~1.7MB, so it only loads once a form is actually in
+  // use: the appointment pop-up opens (or the contact form scrolls into view),
+  // or someone clicks into a field. Until then no page pays for it.
+  var keyPromise = null;
+  var keyKnown = null; // null = not asked yet, '' = not set up, else the key
+
+  function ensure(form) {
+    if (form.id in widgets || form.dataset.cfPending) return;
+    form.dataset.cfPending = '1';
+    if (!keyPromise) keyPromise = siteKey().then(function (k) { keyKnown = k; return k; });
+    keyPromise.then(function (key) {
       if (!key) return; // not set up yet: the forms work as before
       return loadApi().then(function (t) {
         api = t;
-        forms.forEach(function (f) { mount(f, key); });
+        if (!(form.id in widgets)) mount(form, key);
       });
-    }).catch(function (err) { console.error(err); });
+    }).catch(function (err) { console.error(err); delete form.dataset.cfPending; });
+  }
+
+  // A send before the check has even loaded: stop it, start loading, and say so.
+  document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !(form.id in FORMS) || form.id in widgets || keyKnown === '') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    ensure(form);
+    var anchor = form.querySelector('button[type="submit"]');
+    if (!form.querySelector('.cf-human')) {
+      var box = document.createElement('div');
+      box.className = 'cf-human';
+      while (anchor && anchor.parentNode !== form) anchor = anchor.parentNode;
+      form.insertBefore(box, anchor || null);
+    }
+    note(form, true);
+  }, true);
+
+  function start() {
+    var forms = Object.keys(FORMS).map(function (id) { return document.getElementById(id); }).filter(Boolean);
+    forms.forEach(function (form) {
+      form.addEventListener('focusin', function () { ensure(form); });
+      // The appointment pop-up is always in the page, just invisible, so wait
+      // for it to open rather than for it to be "on screen".
+      var overlay = form.closest('.modal-overlay');
+      if (overlay) {
+        var mo = new MutationObserver(function () {
+          if (overlay.classList.contains('open')) { mo.disconnect(); ensure(form); }
+        });
+        mo.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+      } else if ('IntersectionObserver' in window) {
+        var io = new IntersectionObserver(function (entries) {
+          if (entries.some(function (en) { return en.isIntersecting; })) { io.disconnect(); ensure(form); }
+        }, { rootMargin: '200px' });
+        io.observe(form);
+      }
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
